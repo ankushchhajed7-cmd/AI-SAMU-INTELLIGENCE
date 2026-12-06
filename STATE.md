@@ -1,10 +1,11 @@
 # STATE — AI-SAMU-INTELLIGENCE
 
-_आख़िरी update: 06-12-2026 · v0.1.0_
+_आख़िरी update: 06-12-2026 · v0.1.1_
 
 ## Version history
 | Version | तारीख़ | क्या बदला |
 |---|---|---|
+| 0.1.1 | 06-12-2026 | Ticks 90 की जगह 30 दिन रखे जाएँगे (VPS पर C: में सिर्फ़ 2.6 GB खाली, RAM 2.5 GB, 7 MT5 चालू) |
 | 0.1.0 | 06-12-2026 | Phase 1: read-only data collector, SQLite/PostgreSQL schema (10 tables + data_gaps), VPS installer, auto-start, auto-update, health report, acceptance test, 13 tests |
 
 ## तय फ़ैसले
@@ -31,7 +32,7 @@ _आख़िरी update: 06-12-2026 · v0.1.0_
 | TICK_GAP_ALERT_SEC | 180 | market खुले में tick न आए तो WARN |
 | SPREAD_ALERT_POINTS | 0 (auto = median × 3) | |
 | SERVER_UTC_OFFSET_MIN | auto | |
-| TICK_RETENTION_DAYS | 90 | |
+| TICK_RETENTION_DAYS | 30 (VPS disk छोटी है) | |
 | BACKUP_KEEP | 7 | |
 
 ## VPS पर
@@ -40,6 +41,7 @@ _आख़िरी update: 06-12-2026 · v0.1.0_
 - Desktop\AI-SAMU: STATUS, REPORT, ACCEPTANCE, START, STOP, UPDATE
 
 ## बाकी काम (Pending)
+- [ ] VPS पर C: में कम से कम 5 GB खाली करना (पहली बार install C: की कमी से रुका था)
 - [ ] VPS पर INSTALL.bat चलाना (Ankush)
 - [ ] 7008 copy account हटाना (Ankush, manual)
 - [ ] Restart test

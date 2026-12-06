@@ -64,7 +64,7 @@ class Settings:
     tick_gap_alert_sec: int = 180
     spread_alert_points: int = 0
     server_utc_offset_min: str = "auto"
-    tick_retention_days: int = 90
+    tick_retention_days: int = 30
     backup_keep: int = 7
     pg_bin: str = ""
 

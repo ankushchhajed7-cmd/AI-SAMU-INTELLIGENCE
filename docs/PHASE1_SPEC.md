@@ -40,7 +40,7 @@ collector.main  ──►  Database (SQLite या PostgreSQL)  ──►  data\
   - MT5 के पास भी नहीं → `no_broker_data`
   - हमारे पास ticks थे पर candle नहीं → `missing` (असली गड़बड़)
 - **Spread:** हर tick पर spread (points) save होता है। Alert तब, जब spread पिछले 24 घंटे के median के 3 गुने से ऊपर जाए (या `SPREAD_ALERT_POINTS`)।
-- **Retention:** ticks 90 दिन रखे जाते हैं, candles हमेशा। Backup रोज़, आख़िरी 7 रखे जाते हैं।
+- **Retention:** ticks 30 दिन रखे जाते हैं, candles हमेशा। Backup रोज़, आख़िरी 7 रखे जाते हैं।
 
 ## Recovery
 | क्या हुआ | collector क्या करता है |
