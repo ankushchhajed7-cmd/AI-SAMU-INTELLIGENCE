@@ -8,7 +8,7 @@ $ProgressPreference = "SilentlyContinue"
 
 $App = Split-Path -Parent $PSScriptRoot
 $Base = Split-Path -Parent $App
-$Repo = "ankushchhajed7-cmd/ai-samu-intelligence"
+$Repo = "ankushchhajed7-cmd/AI-SAMU-INTELLIGENCE"
 $ShaFile = "$Base\data\app_sha.txt"
 $Log = "$Base\logs\update.log"
 $PyVenv = "$Base\venv\Scripts\python.exe"
