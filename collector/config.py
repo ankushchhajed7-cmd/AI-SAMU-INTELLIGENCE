@@ -1,0 +1,128 @@
+"""Settings: config/.env (KEY=VALUE) से पढ़ता है। कोई extra package नहीं चाहिए।
+
+VPS पर folder ऐसे होते हैं:
+  C:\\AISamu\\app      ← यह repo (update पर बदलता है)
+  C:\\AISamu\\config   ← .env (update पर नहीं छूता)
+  C:\\AISamu\\data     ← database, status.json, backups
+  C:\\AISamu\\logs, C:\\AISamu\\reports
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parent.parent
+VERSION = (APP_DIR / "VERSION").read_text(encoding="utf-8").strip() if (APP_DIR / "VERSION").exists() else "dev"
+
+
+def home_dir() -> Path:
+    env = os.environ.get("AISAMU_HOME")
+    if env:
+        return Path(env)
+    return APP_DIR.parent if APP_DIR.name.lower() == "app" else APP_DIR
+
+
+def parse_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.exists():
+        return values
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+            val = val[1:-1]
+        values[key.strip().upper()] = val
+    return values
+
+
+def _bool(v: str) -> bool:
+    return str(v).strip().lower() in ("1", "true", "yes", "on", "haan")
+
+
+@dataclass
+class Settings:
+    home: Path
+    db_backend: str = "sqlite"
+    db_path: str = ""
+    db_url: str = ""
+    terminal_path: str = ""
+    account_suffix: str = "8433"
+    require_demo: bool = True
+    symbol: str = "auto"
+    symbol_candidates: list[str] = field(default_factory=lambda: ["XAUUSDc", "XAUUSDm", "XAUUSD", "GOLD"])
+    timeframes: list[str] = field(default_factory=lambda: ["M1", "M5", "M15", "H1"])
+    history_days_m1: int = 60
+    history_days_other: int = 365
+    tick_poll_sec: float = 1.0
+    candle_poll_sec: int = 20
+    validate_every_min: int = 15
+    heartbeat_sec: int = 60
+    tick_gap_alert_sec: int = 180
+    spread_alert_points: int = 0
+    server_utc_offset_min: str = "auto"
+    tick_retention_days: int = 90
+    backup_keep: int = 7
+    pg_bin: str = ""
+
+    @property
+    def data_dir(self) -> Path:
+        return self.home / "data"
+
+    @property
+    def log_dir(self) -> Path:
+        return self.home / "logs"
+
+    @property
+    def report_dir(self) -> Path:
+        return self.home / "reports"
+
+    def ensure_dirs(self) -> None:
+        for d in (self.data_dir, self.log_dir, self.report_dir, self.data_dir / "backups"):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+VALID_TF = ("M1", "M5", "M15", "H1")
+
+
+def load_settings(env_path: Path | None = None) -> Settings:
+    home = home_dir()
+    env_path = env_path or (home / "config" / ".env")
+    v = parse_env_file(env_path)
+    for key, val in os.environ.items():  # AIS_ वाले env vars ऊपर से override
+        if key.startswith("AIS_"):
+            v[key[4:]] = val
+
+    s = Settings(home=home)
+    s.db_backend = v.get("DB_BACKEND", s.db_backend).strip().lower()
+    s.db_path = v.get("DB_PATH") or str(home / "data" / "aisamu.db")
+    s.db_url = v.get("DB_URL", "")
+    s.terminal_path = v.get("TERMINAL_PATH", "")
+    s.account_suffix = v.get("ACCOUNT_SUFFIX", s.account_suffix).strip()
+    s.require_demo = _bool(v.get("REQUIRE_DEMO", "true"))
+    s.symbol = v.get("SYMBOL", "auto").strip() or "auto"
+    tfs = [t.strip().upper() for t in v.get("TIMEFRAMES", ",".join(s.timeframes)).split(",") if t.strip()]
+    bad = [t for t in tfs if t not in VALID_TF]
+    if bad:
+        raise ValueError(f"TIMEFRAMES में गलत value: {bad}. सही: {VALID_TF}")
+    s.timeframes = tfs
+    s.history_days_m1 = int(v.get("HISTORY_DAYS_M1", s.history_days_m1))
+    s.history_days_other = int(v.get("HISTORY_DAYS_OTHER", s.history_days_other))
+    s.tick_poll_sec = float(v.get("TICK_POLL_SEC", s.tick_poll_sec))
+    s.candle_poll_sec = int(v.get("CANDLE_POLL_SEC", s.candle_poll_sec))
+    s.validate_every_min = int(v.get("VALIDATE_EVERY_MIN", s.validate_every_min))
+    s.heartbeat_sec = int(v.get("HEARTBEAT_SEC", s.heartbeat_sec))
+    s.tick_gap_alert_sec = int(v.get("TICK_GAP_ALERT_SEC", s.tick_gap_alert_sec))
+    s.spread_alert_points = int(v.get("SPREAD_ALERT_POINTS", s.spread_alert_points))
+    s.server_utc_offset_min = v.get("SERVER_UTC_OFFSET_MIN", "auto").strip() or "auto"
+    s.tick_retention_days = int(v.get("TICK_RETENTION_DAYS", s.tick_retention_days))
+    s.backup_keep = int(v.get("BACKUP_KEEP", s.backup_keep))
+    s.pg_bin = v.get("PG_BIN", "")
+    if s.db_backend not in ("sqlite", "postgres"):
+        raise ValueError("DB_BACKEND सिर्फ़ sqlite या postgres हो सकता है")
+    if s.db_backend == "postgres" and not s.db_url:
+        raise ValueError("DB_BACKEND=postgres है लेकिन DB_URL खाली है")
+    return s

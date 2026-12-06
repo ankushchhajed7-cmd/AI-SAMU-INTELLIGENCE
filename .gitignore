@@ -1,0 +1,9 @@
+# local settings / data — GitHub पर नहीं
+config/.env
+data/
+logs/
+reports/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
