@@ -12,7 +12,7 @@ from typing import Any, Iterable, Sequence
 
 from .config import APP_DIR, Settings
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class DBError(Exception):
@@ -131,17 +131,18 @@ class Database:
 
     # ---------- schema ----------
     def init_schema(self) -> None:
+        """sql/<backend>/ की सारी 00N_*.sql files क्रम से (001 → 002 …)। हर file दोबारा चलाना सुरक्षित है।"""
         sub = "sqlite" if self.backend == "sqlite" else "postgres"
-        path = APP_DIR / "sql" / sub / "001_schema.sql"
-        script = path.read_text(encoding="utf-8")
-        try:
-            if self.backend == "sqlite":
-                self.conn.executescript(script)
-            else:
-                with self.conn.cursor() as cur:
-                    cur.execute(script)
-        except Exception as e:  # noqa: BLE001
-            raise DBError(f"Schema नहीं बनी: {e}") from e
+        for path in sorted((APP_DIR / "sql" / sub).glob("[0-9][0-9][0-9]_*.sql")):
+            script = path.read_text(encoding="utf-8")
+            try:
+                if self.backend == "sqlite":
+                    self.conn.executescript(script)
+                else:
+                    with self.conn.cursor() as cur:
+                        cur.execute(script)
+            except Exception as e:  # noqa: BLE001
+                raise DBError(f"Schema नहीं बनी ({path.name}): {e}") from e
 
     # ---------- inserts ----------
     def _count_changes_sqlite(self, fn) -> int:
@@ -264,6 +265,60 @@ class Database:
             )
             or 0
         )
+
+    # ---------- v0.2.0: account / risk ----------
+    def get_setting(self, key: str) -> str | None:
+        return self.scalar("SELECT value FROM system_settings WHERE key=%s", (key,))
+
+    def set_setting(self, key: str, value: str) -> None:
+        if self.backend == "sqlite":
+            sql = ("INSERT INTO system_settings (key,value,updated_at) VALUES (%s,%s,%s) "
+                   "ON CONFLICT (key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at")
+        else:
+            sql = ("INSERT INTO system_settings (key,value,updated_at) VALUES (%s,%s,%s) "
+                   "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at")
+        self.execute(sql, (key, value, _now()))
+
+    def get_day(self, last4: str, server_day: str) -> tuple | None:
+        rows = self.query(
+            "SELECT start_equity, start_balance, partial FROM account_days WHERE account_last4=%s AND server_day=%s",
+            (last4, server_day),
+        )
+        return rows[0] if rows else None
+
+    def add_day(self, last4: str, server_day: str, start_equity: float, start_balance: float, partial: bool) -> None:
+        self.execute(
+            "INSERT INTO account_days (account_last4,server_day,start_equity,start_balance,first_seen_utc,partial) "
+            "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (account_last4,server_day) DO NOTHING",
+            (last4, server_day, start_equity, start_balance, _now(), 1 if partial else 0),
+        )
+
+    def save_snapshot(self, snap: dict) -> None:
+        cols = ["ts", "account_last4", "balance", "equity", "margin", "free_margin", "margin_level", "floating_pl",
+                "positions_all", "positions_own", "lots_own", "day_start_equity", "start_balance",
+                "daily_loss_pct", "drawdown_pct", "risk_state", "source"]
+        self.execute(
+            f"INSERT INTO account_snapshots ({','.join(cols)}) VALUES ({','.join(['%s'] * len(cols))})",
+            tuple(snap.get(c) for c in cols),
+        )
+
+    def equity_series(self, last4: str, since: datetime) -> list[tuple[str, float]]:
+        rows = self.query(
+            "SELECT ts, equity FROM account_snapshots WHERE account_last4=%s AND ts>=%s ORDER BY ts",
+            (last4, since),
+        )
+        return [(str(r[0]), float(r[1])) for r in rows]
+
+    def add_risk_log(self, equity: float, balance: float, daily_pct: float, dd_pct: float, status: str, msg: str) -> None:
+        self.execute(
+            "INSERT INTO risk_logs (ts,equity,balance,daily_loss_pct,drawdown_pct,risk_status,message) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (_now(), equity, balance, daily_pct, dd_pct, status, msg[:2000]),
+        )
+
+    def purge_old_snapshots(self, keep_days: int) -> int:
+        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - keep_days * 86400, timezone.utc)
+        return self.execute("DELETE FROM account_snapshots WHERE ts<%s", (cutoff,))
 
     def purge_old_ticks(self, symbol: str, keep_days: int, now_utc: float) -> int:
         cutoff = int((now_utc - keep_days * 86400) * 1000)

@@ -1,5 +1,5 @@
 # =====================================================================
-#  AI-SAMU-INTELLIGENCE  -  Phase 1 VPS Installer  (READ-ONLY collector)
+#  AI-SAMU-INTELLIGENCE  -  Phase 1 VPS Installer  (READ-ONLY collector + account/risk monitor + phone push)
 #  Chalane ka tarika: repo ka INSTALL.bat double-click karein.
 #  Dobara chalana safe hai: jo bana hai use dobara nahi banata, .env ko nahi mitata.
 # =====================================================================
@@ -77,7 +77,8 @@ $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
 $freeDiskGB = [math]::Round($disk.FreeSpace / 1GB, 1)
 $terms = @(Get-Process terminal64 -ErrorAction SilentlyContinue)
 Write-Host "    RAM: $ramGB GB (khali $freeRamGB GB)  |  C: khali $freeDiskGB GB  |  MT5 terminals chalu: $($terms.Count)"
-if ($freeDiskGB -lt 3) { Fail "C: drive me 3 GB se kam jagah hai. Pehle jagah khali karein." }
+if ($freeDiskGB -lt 1.5) { Fail "C: drive me 1.5 GB se kam jagah hai. Pehle jagah khali karein (Temp, purane MT5 logs, Downloads)." }
+if ($freeDiskGB -lt 4) { Warn "C: me sirf $freeDiskGB GB khali. SQLite + 2 backup + 30 din ticks ke liye chalega, par 4 GB+ behtar hai." }
 if ($freeRamGB -lt 0.5) { Warn "Khali RAM bahut kam hai ($freeRamGB GB). Koi bekaar MT5 terminal band karein." }
 
 $existingBackend = Get-EnvValue "DB_BACKEND"

@@ -5,14 +5,20 @@ Testing सिर्फ़ VPS पर, Exness **demo** account …8433 पर �
 
 | Phase | क्या | Status |
 |---|---|---|
-| **1** | Market Data Collection (read-only) | ✅ बना, VPS test बाकी |
-| 2 | Market Intelligence (trend, liquidity, structure, momentum, volatility, news) | — |
-| 3 | 6 Strategies + selection | — |
-| 4 | EA + Risk Guard (Gold Luxe dashboard) | — |
-| 5 | Backend API (FastAPI) | — |
-| 6 | AI GOLD page (SAMUSIGNAL-AI app में) | — |
-| 7 | Testing (Backtest Lab, paper, demo) | — |
-| 8 | Live (मंज़ूरी के बाद) | — |
+| **1** | Foundation: data collector + account/risk निगरानी + **EA guard** (daily loss 3%, max DD 5%) + फ़ोन का AI GOLD page (सिर्फ़ देखना) | ✅ v0.2.0 बना, VPS test बाकी |
+| 2 | Fixed Strategy + Risk साथ में (EA से trade, Hedge Ladder शुरू में बंद) | — |
+| 3 | AI Signals (6 agents) — paper mode | — |
+| 4 | Demo …8433 पर forward test | — |
+| 5 | Live — सिर्फ़ आपके OK के बाद | — |
+
+Plan: [Whiteboard](https://claude.ai/artifact/TNLmuH87u3eVi6MFD1A4Tt) (16-12-2026 को final)
+
+## तीन हिस्से
+| हिस्सा | कहाँ | काम |
+|---|---|---|
+| Python collector | VPS `C:\AISamu` (यह repo) | MT5 से data + account पढ़ना, SQLite, risk गिनना, फ़ोन को Firebase push |
+| **AI GOLD INTELLIGENCE EA v1.00** | `ea/` (और samusignal `vps-ea/` से VPS Helper) | local सुरक्षा (Python बंद हो तब भी), Gold Luxe dashboard, status file |
+| AI GOLD page | SAMUSIGNAL-AI app → 🏛 AI Gold | balance / equity / P&L / risk — सिर्फ़ देखना |
 
 ## VPS पर install (Phase 1)
 1. …8433 वाला MT5 खुला और login रखें।
@@ -30,7 +36,7 @@ GitHub के `main` पर नया code आते ही VPS 30 मिनट 
 
 ## Developer
 ```
-python -m pytest -q tests        # नकली MT5 से पूरा flow test (Linux/Windows)
+python -m pytest -q tests        # नकली MT5 से पूरा flow test (Linux/Windows) — 29 tests
 python -m collector.main         # collector
 python -m collector.report       # Data Health Report
 python -m collector.acceptance   # Phase 1 acceptance

@@ -12,6 +12,8 @@
   6. हर मिनट heartbeat → collector_health + data\\status.json
   7. MT5/broker/database टूटे तो अपने-आप फिर जुड़ता है और छूटा data भरता है
   8. रोज़: specs दोबारा, पुराने ticks साफ़, backup, Data Health Report
+  9. (v0.2.0) हर ACCOUNT_SEC: balance/equity/P&L + daily loss / drawdown (EA की गिनती से) → account_snapshots
+ 10. (v0.2.0) हर PUSH_SEC: फ़ोन के AI GOLD page के लिए Firebase पर summary
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
+from .account import AccountMonitor
 from .backup import run_backup
 from .config import VERSION, Settings, load_settings
 from .db import Database, DBError
@@ -29,6 +32,7 @@ from .health import write_status
 from .history import sync_all
 from .log import setup_logging
 from .mt5_link import AccountMismatch, MT5Error, MT5Link
+from .publisher import Publisher, build_payload
 from .report import build_report
 from .ticks import TickCollector
 from .timeutil import is_gold_market_closed, utc_dt
@@ -82,7 +86,9 @@ class Collector:
         self.fail_count = 0
         self.broker_warned = False
         self.spread_limit = settings.spread_alert_points or 0
-        self.last = {"tick": 0.0, "candle": 0.0, "validate": 0.0, "heartbeat": 0.0}
+        self.last = {"tick": 0.0, "candle": 0.0, "validate": 0.0, "heartbeat": 0.0, "account": 0.0, "push": 0.0}
+        self.acct: AccountMonitor | None = None
+        self.pub = Publisher(settings)
         self.last_daily = datetime.now(IST).date()
         self.state = {"recoveries": 0, "started_utc": utc_dt(time.time()).strftime("%Y-%m-%d %H:%M:%S"),
                       "broker_connected": None}
@@ -133,7 +139,10 @@ class Collector:
                         f"{self.link.symbol}, DB {self.s.db_backend}, {new_candles} candles")
         self.down_since = None
         self.fail_count = 0
+        self.acct = AccountMonitor(self.s, self.db, self.link)
         self.ready = True
+        self.job_account()
+        self.job_push()
 
     def go_down(self, comp: str, err: Exception) -> None:
         if self.down_since is None:
@@ -147,6 +156,7 @@ class Collector:
                 pass
         if isinstance(err, DBError):
             self.db.close()
+        self.push_down()
         wait = BACKOFF[min(self.fail_count, len(BACKOFF) - 1)]
         self.fail_count += 1
         log.info("%d सेकंड बाद फिर कोशिश…", wait)
@@ -158,6 +168,49 @@ class Collector:
             time.sleep(min(0.5, max(0.0, end - time.time())))
             if self._stop_file().exists():
                 self.stop = True
+
+    # ---------- v0.2.0: account + फ़ोन ----------
+    def collector_info(self) -> dict:
+        t = self.ticks
+        return {
+            "symbol": getattr(self.link, "symbol", None),
+            "market_closed": is_gold_market_closed(time.time()),
+            "broker_connected": self.state.get("broker_connected"),
+            "last_tick_utc": utc_dt(t.last_tick_utc).strftime("%Y-%m-%d %H:%M:%S") if t and t.last_tick_utc else None,
+            "ticks_since_start": getattr(t, "saved_total", 0),
+            "recoveries": self.state.get("recoveries", 0),
+            "db": self.s.db_backend,
+            "started_utc": self.state.get("started_utc"),
+        }
+
+    def job_account(self) -> None:
+        try:
+            self.acct.poll()
+        except (MT5Error, DBError):
+            raise
+        except Exception as e:  # noqa: BLE001 — account न पढ़ा जाए तो MT5 से फिर जुड़ो
+            raise MT5Error(f"account नहीं पढ़ा: {e}") from e
+
+    def job_push(self) -> None:
+        snap = self.acct.last if self.acct else None
+        eq = self.acct.equity_24h() if self.acct else None
+        payload = build_payload(self.s, snap, self.collector_info(), eq)
+        self.pub.push(self.link.account_last4, payload)
+
+    def push_down(self) -> None:
+        """MT5/DB बंद है — फ़ोन को बताओ कि VPS ज़िंदा है पर MT5 नहीं (PUSH_SEC में एक बार)।"""
+        now = time.time()
+        if now - self.last["push"] < self.s.push_sec:
+            return
+        self.last["push"] = now
+        last4 = getattr(self.link, "account_last4", "") or self.s.account_suffix
+        info = {"symbol": getattr(self.link, "symbol", None), "down_since_utc":
+                utc_dt(self.down_since).strftime("%Y-%m-%d %H:%M:%S") if self.down_since else None,
+                "db": self.s.db_backend, "recoveries": self.state.get("recoveries", 0)}
+        try:
+            self.pub.push(last4, build_payload(self.s, None, info))
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------- periodic jobs ----------
     def job_candles(self) -> None:
@@ -183,7 +236,7 @@ class Collector:
         if self.spread_limit and self.ticks.max_spread_seen > self.spread_limit:
             self.health("spread", "WARN", f"spread {self.ticks.max_spread_seen} points (सीमा {self.spread_limit})")
         self.ticks.max_spread_seen = 0
-        st = write_status(self.s, self.db, self.link, self.ticks, self.state)
+        st = write_status(self.s, self.db, self.link, self.ticks, self.state, self.acct, self.pub)
         self.db.health("heartbeat", "OK", f"ticks {st['ticks_saved_since_start']}, last {st['last_tick_utc']}")
 
     def job_daily(self) -> None:
@@ -195,6 +248,7 @@ class Collector:
             self.health("specs", "EVENT", "broker specs बदलीं — नई row save")
         n = self.db.purge_old_ticks(self.link.symbol, self.s.tick_retention_days, time.time())
         log.info("%d पुराने ticks हटाए (>%d दिन)", n, self.s.tick_retention_days)
+        self.db.purge_old_snapshots(self.s.snapshot_keep_days)
         try:
             run_backup(self.s)
         except Exception as e:  # noqa: BLE001
@@ -230,6 +284,12 @@ class Collector:
         if now - self.last["validate"] >= self.s.validate_every_min * 60:
             self.job_validate()
             self.last["validate"] = now
+        if now - self.last["account"] >= self.s.account_sec:
+            self.job_account()
+            self.last["account"] = now
+        if now - self.last["push"] >= self.s.push_sec:
+            self.job_push()
+            self.last["push"] = now
         if now - self.last["heartbeat"] >= self.s.heartbeat_sec:
             self.job_heartbeat()
             self.last["heartbeat"] = now

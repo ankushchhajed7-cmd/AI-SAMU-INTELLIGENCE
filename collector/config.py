@@ -65,8 +65,26 @@ class Settings:
     spread_alert_points: int = 0
     server_utc_offset_min: str = "auto"
     tick_retention_days: int = 30
-    backup_keep: int = 7
+    backup_keep: int = 2
     pg_bin: str = ""
+    # ---- v0.2.0: risk निगरानी (EA यही नियम लागू करता है; Python सिर्फ़ गिनता/दिखाता है) ----
+    daily_loss_pct: float = 3.0
+    max_dd_pct: float = 5.0
+    start_balance: float = 0.0          # 0 = auto (EA की start balance, वरना पहली बार देखा balance)
+    warn_at_pct_of_limit: float = 80.0
+    magic_base: int = 26121600          # AI GOLD के अपने trades: magic_base … magic_base+99
+    account_sec: int = 15
+    snapshot_save_sec: int = 60
+    snapshot_keep_days: int = 90
+    # ---- v0.2.0: EA bridge (MT5 Common\Files\AISamu) ----
+    ea_status_dir: str = "auto"
+    ea_stale_sec: int = 120
+    # ---- v0.2.0: फ़ोन के AI GOLD page के लिए Firebase ----
+    push_enabled: bool = True
+    fb_url: str = "https://forexdiagnosis-default-rtdb.asia-southeast1.firebasedatabase.app"
+    fb_node: str = "personalfx/aigold"
+    fb_auth: str = ""
+    push_sec: int = 30
 
     @property
     def data_dir(self) -> Path:
@@ -121,6 +139,23 @@ def load_settings(env_path: Path | None = None) -> Settings:
     s.tick_retention_days = int(v.get("TICK_RETENTION_DAYS", s.tick_retention_days))
     s.backup_keep = int(v.get("BACKUP_KEEP", s.backup_keep))
     s.pg_bin = v.get("PG_BIN", "")
+    s.daily_loss_pct = float(v.get("DAILY_LOSS_PCT", s.daily_loss_pct))
+    s.max_dd_pct = float(v.get("MAX_DD_PCT", s.max_dd_pct))
+    s.start_balance = float(v.get("START_BALANCE", s.start_balance) or 0)
+    s.warn_at_pct_of_limit = float(v.get("WARN_AT_PCT_OF_LIMIT", s.warn_at_pct_of_limit))
+    s.magic_base = int(v.get("MAGIC_BASE", s.magic_base))
+    s.account_sec = int(v.get("ACCOUNT_SEC", s.account_sec))
+    s.snapshot_save_sec = int(v.get("SNAPSHOT_SAVE_SEC", s.snapshot_save_sec))
+    s.snapshot_keep_days = int(v.get("SNAPSHOT_KEEP_DAYS", s.snapshot_keep_days))
+    s.ea_status_dir = v.get("EA_STATUS_DIR", "auto").strip() or "auto"
+    s.ea_stale_sec = int(v.get("EA_STALE_SEC", s.ea_stale_sec))
+    s.push_enabled = _bool(v.get("PUSH_ENABLED", "true"))
+    s.fb_url = (v.get("FB_URL") or s.fb_url).strip().rstrip("/")
+    s.fb_node = (v.get("FB_NODE") or s.fb_node).strip().strip("/")
+    s.fb_auth = v.get("FB_AUTH", "").strip()
+    s.push_sec = int(v.get("PUSH_SEC", s.push_sec))
+    if not (0 < s.daily_loss_pct < 100 and 0 < s.max_dd_pct < 100):
+        raise ValueError("DAILY_LOSS_PCT और MAX_DD_PCT 0 से 100 के बीच होने चाहिए")
     if s.db_backend not in ("sqlite", "postgres"):
         raise ValueError("DB_BACKEND सिर्फ़ sqlite या postgres हो सकता है")
     if s.db_backend == "postgres" and not s.db_url:

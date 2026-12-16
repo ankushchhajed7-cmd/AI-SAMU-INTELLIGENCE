@@ -1,4 +1,6 @@
-# Phase 1 · Market Data Collection — Technical Specification (v0.1.0)
+# Phase 1 · Foundation — Technical Specification (v0.2.0)
+
+> v0.1.0 = नीचे का data collector (वैसा ही)। v0.2.0 में जो जुड़ा, वह सबसे नीचे **v0.2.0 जोड़** में है।
 
 ## लक्ष्य
 Exness MT5 (demo account …8433) से Gold का live और historical data पढ़कर database में भरोसेमंद तरीके से रखना।
@@ -73,3 +75,40 @@ Phase 1 सिर्फ़ इनमें लिखता है: raw_ticks, ca
 - Python MT5 library उसी Windows user session में चलती है जिसमें terminal है। VPS पर उस user का login रहना चाहिए (Remote Desktop बंद करने से कुछ नहीं होता; Sign out करने से collector रुक जाता है)।
 - Weekend/daily-break की पहचान UTC घंटों के अंदाज़े पर है; holiday के दिन `no_broker_data` दिख सकता है, जो सामान्य है।
 - Collector से पहले MT5 terminal चालू होना चाहिए; terminal को अपने-आप खोलना इस phase में नहीं है।
+
+
+---
+
+## v0.2.0 जोड़ (16-12-2026) — account / risk / EA guard / फ़ोन
+
+```
+MT5 terminal (…8433 demo)
+  ├─ AI GOLD INTELLIGENCE EA v1.00 (chart पर)
+  │     local guard: daily loss 3%, max DD 5%, EMERGENCY, PAUSE   ← Python बंद हो तब भी
+  │     लिखता है  Common\Files\AISamu\ea_status_8433.json   (हर 5 s)
+  │     पढ़ता है  Common\Files\AISamu\py_heartbeat_8433.json
+  └─ MetaTrader5 Python library (सिर्फ़ पढ़ना)
+        ▼
+collector (हर 15 s) ── account.py ── riskcalc.py ── SQLite: account_snapshots, account_days, risk_logs
+        │                  └─ ea_link.py (EA status पढ़ना, heartbeat लिखना)
+        └─ publisher.py (हर 30 s) ──► Firebase /personalfx/aigold/8433 ──► फ़ोन: SAMUSIGNAL AI → 🏛 AI Gold
+```
+
+### Risk नियम (Python `riskcalc.py` = EA, एक जैसे)
+| | हिसाब | सीमा | क्या होता है |
+|---|---|---|---|
+| Daily loss | (दिन शुरू equity − equity) ÷ दिन शुरू equity | 3% | आज (server दिन) नए trades बंद, खुले अपने SL/TP पर; अगले server दिन अपने-आप चालू |
+| Max DD | (start balance − equity) ÷ start balance | 5% (10,000 → 9,500) | EA अपने magic (26121600–699) के सब trades बंद करता है (हर 2 s दोबारा, हर नतीजा check), रुकता है, RESET (2 बार) तक |
+| WARN | किसी सीमा का 80% | | सिर्फ़ चेतावनी |
+| EMERGENCY | EA पर बटन (2 बार) | | अपने trades बंद + रुकना |
+- Float की गड़बड़ी (3 × 0.8 = 2.4000000000000004) से बचने को दोनों तरफ़ EPS 1e-6
+- EA की गिनती पर भरोसा पहले (status file ≤ 120 s पुरानी हो तो); EA बंद हो तो Python खुद गिनता है और फ़ोन पर "EA बंद — सिर्फ़ गिन रहा है" दिखता है
+- EA की दिन शुरू equity, start balance, daily stop, halt, pause — MT5 GlobalVariables में (restart के बाद याद)
+- गलत account / demo नहीं / symbol नहीं → EA कुछ नहीं करता (state NOT_DEMO / WRONG_ACCOUNT / NO_SYMBOL)
+
+### Realized P/L
+`history_deals_get` से, सिर्फ़ BUY/SELL deals (profit + swap + commission + fee) — जमा/निकासी नहीं। आज / हफ़्ता (सोमवार) / महीना, server time से।
+
+### फ़ोन payload (`schema: 1`)
+`at` (ms), `v`, `vps`, `mt5 {ok, acct(last4), type, symbol}`, `acct {cur, cent, bal, eq, fl, ml, pos, own}`, `pl {day, week, month, …}`, `risk {state, allow_new, src, day_eq, start, floor, dl, dl_lim, dd, dd_lim}`, `ea {ok, age, v, spread, halt}`, `eq24` (48 points)।
+MT5 बंद हो तो भी हर 30 s `mt5: {ok: false}` जाता है (फ़ोन पहचान सके कि VPS ज़िंदा है)। पूरा account number कभी नहीं।

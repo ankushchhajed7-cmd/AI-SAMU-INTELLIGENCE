@@ -90,6 +90,22 @@ def run() -> int:
         blocked = json.loads(st.read_text(encoding="utf-8")).get("orders_blocked", 0)
     checks.append(("8. 0 order (read-only)", ok_code and blocked == 0, f"{msg}; blocked attempts {blocked}"))
 
+    # ---- v0.2.0: account निगरानी, EA guard, फ़ोन ----
+    snaps = int(db.scalar("SELECT COUNT(*) FROM account_snapshots WHERE ts>=%s",
+                          (datetime.now(timezone.utc) - timedelta(hours=1),)) or 0)
+    status = json.loads(st.read_text(encoding="utf-8")) if st.exists() else {}
+    risk = status.get("risk") or {}
+    checks.append(("9. Account निगरानी चालू (पिछले 1 घंटे में snapshots)", snaps >= 30,
+                   f"{snaps} snapshots, risk {risk.get('risk_state')} (daily {risk.get('daily_loss_pct')}%, "
+                   f"DD {risk.get('drawdown_pct')}%)"))
+    ea = status.get("ea") or {}
+    checks.append(("10. EA guard चालू और Python से जुड़ा", bool(ea.get("ok")) and risk.get("source") == "ea",
+                   f"EA {'ON' if ea.get('ok') else 'OFF'} (file {ea.get('age_sec')} सेकंड पुरानी), "
+                   f"EA को Python heartbeat {ea.get('py_age')} सेकंड पहले"))
+    push = status.get("phone_push") or {}
+    checks.append(("11. फ़ोन के AI GOLD page को data जा रहा है", bool(push.get("ok")),
+                   f"pushes {push.get('pushes')}" + (f", error: {push.get('error')}" if push.get("error") else "")))
+
     print("AI-SAMU-INTELLIGENCE · Phase 1 Acceptance\n")
     for name, ok, det in checks:
         print(f"{'✅' if ok else '❌'} {name}  —  {det}")

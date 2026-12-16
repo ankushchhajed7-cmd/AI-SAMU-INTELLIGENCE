@@ -15,7 +15,7 @@ log = logging.getLogger("aisamu")
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
-def write_status(settings: Settings, db: Database, link, ticks, state: dict) -> dict:
+def write_status(settings: Settings, db: Database, link, ticks, state: dict, acct=None, pub=None) -> dict:
     now = time.time()
     sym = getattr(link, "symbol", None)
     last_candles = {}
@@ -47,6 +47,16 @@ def write_status(settings: Settings, db: Database, link, ticks, state: dict) -> 
         "orders_blocked": readonly_guard.attempts,
         "started_utc": state.get("started_utc"),
     }
+    snap = getattr(acct, "last", None)
+    if snap:
+        status["account_now"] = {k: snap[k] for k in ("balance", "equity", "floating_pl", "positions_all",
+                                                       "positions_own", "currency")}
+        status["risk"] = {k: snap[k] for k in ("risk_state", "daily_loss_pct", "daily_limit_pct", "drawdown_pct",
+                                                "dd_limit_pct", "day_start_equity", "start_balance", "floor_equity",
+                                                "source")}
+        status["ea"] = snap.get("ea")
+    if pub is not None:
+        status["phone_push"] = {"ok": pub.ok, "pushes": pub.pushes, "error": pub.last_error}
     path = settings.data_dir / "status.json"
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8")

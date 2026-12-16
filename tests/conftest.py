@@ -36,7 +36,9 @@ def settings(tmp_path, monkeypatch):
         f"DB_PATH={home / 'data' / 'aisamu.db'}\n"
         "ACCOUNT_SUFFIX=8433\nREQUIRE_DEMO=true\nSYMBOL=auto\n"
         "HISTORY_DAYS_M1=2\nHISTORY_DAYS_OTHER=5\n"
-        "TICK_POLL_SEC=0.2\nCANDLE_POLL_SEC=1\nVALIDATE_EVERY_MIN=1\nHEARTBEAT_SEC=1\n",
+        "TICK_POLL_SEC=0.2\nCANDLE_POLL_SEC=1\nVALIDATE_EVERY_MIN=1\nHEARTBEAT_SEC=1\n"
+        "ACCOUNT_SEC=1\nSNAPSHOT_SAVE_SEC=1\nPUSH_ENABLED=false\nPUSH_SEC=1\n"
+        f"EA_STATUS_DIR={home / 'common' / 'AISamu'}\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("AISAMU_HOME", str(home))

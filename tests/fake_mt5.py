@@ -35,6 +35,12 @@ class FakeMT5:
         self.fail_init = False
         self.drop_server_bars: set[int] = set()   # ये bars broker के पास "नहीं" हैं
         self.orders_sent = 0
+        # v0.2.0: account / positions / deals (tests इन्हें बदलते हैं)
+        self.currency = "USC"
+        self.balance = 10000.0
+        self.equity = 10000.0
+        self.positions: list = []
+        self.deals: list = []
 
     # --- helpers ---
     def _server_now(self) -> float:
@@ -68,8 +74,17 @@ class FakeMT5:
         return SimpleNamespace(connected=self.broker_connected) if self.initialized else None
 
     def account_info(self):
-        return SimpleNamespace(login=self.login, trade_mode=self.trade_mode, currency="USD",
-                               server="Exness-MT5Trial", leverage=200, margin_mode=2)
+        return SimpleNamespace(login=self.login, trade_mode=self.trade_mode, currency=self.currency,
+                               server="Exness-MT5Trial", leverage=200, margin_mode=2,
+                               balance=self.balance, equity=self.equity, margin=0.0,
+                               margin_free=self.equity, margin_level=0.0, profit=self.equity - self.balance)
+
+    def positions_get(self, **_kw):
+        return tuple(self.positions)
+
+    def history_deals_get(self, d_from, d_to, **_kw):
+        a, b = self._ts(d_from), self._ts(d_to)
+        return tuple(d for d in self.deals if a <= d.time <= b)
 
     def symbols_get(self, group="*"):
         return [SimpleNamespace(name=self.symbol)]
